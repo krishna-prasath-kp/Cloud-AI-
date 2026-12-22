@@ -25,6 +25,12 @@ Mac or Linux:
 
 4. Open http://localhost:8000 in your browser.
 
+##Website URL :
+
+https://cloudai-app.wasmer.app/
+
+this website was hosted using wasmer
+
 ## Notes
 
 - Do not put your key in index.html or upload it to GitHub.
