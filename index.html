@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>Luna AI</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+/* layout: header, scrolling conversation, composer pinned at the bottom */
+:root{--bg:#f3f6f5;--surface:#fff;--fg:#14211f;--muted:#566864;--line:#d3dedb;--accent:#0f766e;--on:#fff;
+--display:"Space Grotesk",system-ui,sans-serif;--body:Inter,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1716;--surface:#182422;--fg:#e5efed;--muted:#9bb0ac;--line:#2b3d3a;--accent:#4fd1c0;--on:#06201c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1716;--surface:#182422;--fg:#e5efed;--muted:#9bb0ac;--line:#2b3d3a;--accent:#4fd1c0;--on:#06201c;color-scheme:dark}
+html,body{height:100%}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);display:flex;flex-direction:column;
+padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header,main,footer{width:100%;max-width:760px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:12px;border-bottom:1px solid var(--line)}
+h1{font:700 20px var(--display);margin:0}
+main{flex:1;min-height:0;overflow-y:auto;padding-block:20px;display:flex;flex-direction:column;gap:16px}
+footer{padding-block:10px 14px}
+button{font:500 14px var(--body);border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:8px;padding:8px 14px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.intro{margin:auto 0}
+.intro h2{font:700 30px/1.2 var(--display);margin:0 0 6px;text-wrap:balance}
+.intro p{color:var(--muted);margin:0 0 16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.msg{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.user{align-self:flex-end;max-width:85%;background:var(--accent);color:var(--on);padding:9px 14px;border-radius:14px 14px 2px 14px;white-space:pre-wrap}
+.bot{align-self:flex-start;width:100%}
+.bot>div>:first-child{margin-top:0}.bot>div>:last-child{margin-bottom:0}
+.bot pre{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px}
+.bot table{display:block;overflow-x:auto;border-collapse:collapse}
+.bot td,.bot th{border:1px solid var(--line);padding:4px 10px}
+.bot a{color:var(--accent)}
+.note{color:var(--muted);font-size:13px;margin-top:6px}
+form{display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;min-width:0;resize:none;max-height:160px;font:16px/1.5 var(--body);color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.opts{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)}
+</style>
+
+</head>
+<body>
+<header><h1>Luna AI</h1><button id="new" type="button">New chat</button></header>
+<main id="log" aria-live="polite"></main>
+<footer>
+  <form id="form">
+    <textarea id="q" rows="1" placeholder="Type your question" aria-label="Your question"></textarea>
+    <button id="send" class="primary" type="submit">Send</button>
+  </form>
+  <div class="opts">
+    <span>AI can make mistakes. Check important answers.</span>
+    <span>Developed by Krishna Prasath</span>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const log = $("log"), q = $("q"), send = $("send");
+const KEY = "ask-anything-chat";
+let turns = [], ctl = null;
+try { turns = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(turns.slice(-40))); } catch {} };
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+function markdown(node, text) {
+  if (!window.marked || !window.DOMPurify) { node.style.whiteSpace = "pre-wrap"; node.textContent = text; return; }
+  node.innerHTML = DOMPurify.sanitize(marked.parse(text), {
+    FORBID_TAGS: ["style","form","input","button","textarea","select","img"],
+    FORBID_ATTR: ["style","class","id"]
+  });
+  node.querySelectorAll("a").forEach(a => {
+    if (/^https:\/\//.test(a.getAttribute("href") || "")) { a.target = "_blank"; a.rel = "noopener"; }
+    else a.removeAttribute("href");
+  });
+}
+function bubble(role, text) {
+  const wrap = el("div", "msg " + (role === "user" ? "user" : "bot"));
+  if (role === "user") wrap.textContent = text;
+  else { wrap.append(el("div")); markdown(wrap.firstChild, text); }
+  log.append(wrap);
+  return wrap;
+}
+function intro() {
+  const box = el("div", "intro");
+  box.append(el("h2", "", "What do you want to know?"), el("p", "", "Studies, code, writing, ideas or everyday questions."));
+  const chips = el("div", "chips");
+  ["Explain blockchain in simple words","Write a Python program to check for prime numbers","Give me 5 mini project ideas for IT students","How do I prepare for an interview?"].forEach(t => {
+    const b = el("button", "", t); b.type = "button"; b.onclick = () => ask(t); chips.append(b);
+  });
+  box.append(chips); log.append(box);
+}
+function render() {
+  log.textContent = "";
+  if (!turns.length) intro(); else turns.forEach(t => bubble(t.role, t.content));
+  log.scrollTop = log.scrollHeight;
+}
+function busy(on) { send.textContent = on ? "Stop" : "Send"; $("new").disabled = on; }
+
+function history() {
+  let list = turns.slice(-20), size = list.reduce((n, t) => n + t.content.length, 0);
+  while (size > 60000 && list.length > 1) size -= list.shift().content.length;
+  return list;
+}
+
+async function ask(text) {
+  text = text.trim();
+  if (!text || ctl) return;
+  if (!turns.length) log.textContent = "";
+  turns.push({ role: "user", content: text }); save();
+  bubble("user", text);
+  q.value = ""; q.style.height = "auto";
+  const reply = bubble("assistant", ""), body = reply.firstChild;
+  body.textContent = "Thinking...";
+  log.scrollTop = log.scrollHeight;
+  ctl = new AbortController(); busy(true);
+  try {
+    const res = await fetch("/chat", { method: "POST", signal: ctl.signal,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history() }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    markdown(body, data.text);
+    turns.push({ role: "assistant", content: data.text });
+  } catch (e) {
+    body.textContent = "";
+    reply.append(el("div", "note", e.name === "AbortError" ? "Stopped." : e.message || "Something went wrong. Please send again."));
+  }
+  ctl = null; busy(false); save(); log.scrollTop = log.scrollHeight;
+}
+
+$("form").onsubmit = e => { e.preventDefault(); if (ctl) ctl.abort(); else ask(q.value); };
+q.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!ctl) ask(q.value); } };
+q.oninput = () => { q.style.height = "auto"; q.style.height = q.scrollHeight + 2 + "px"; };
+$("new").onclick = () => { turns = []; save(); render(); q.focus(); };
+render();
+
+</script>
+</body>
+</html>
